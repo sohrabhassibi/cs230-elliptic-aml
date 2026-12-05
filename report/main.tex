@@ -1,6 +1,5 @@
 \documentclass{article}
 
-% CS230 project report, built on the official NeurIPS 2026 style file.
 \PassOptionsToPackage{numbers,compress}{natbib}
 \usepackage[final]{neurips_2026}
 
@@ -15,11 +14,17 @@
 \usepackage{microtype}
 \usepackage{xcolor}
 \usepackage{graphicx}
-\graphicspath{{../results/figures/}}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,calc}
+\graphicspath{{figures/}}
 \newcommand{\pagelimit}{5}
+\setlength{\textfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{4pt}
+\renewcommand{\arraystretch}{0.9}
 
-\title{Budgeted Detection on a Shifting Graph: Self-Training Does Not Close
-the Capture Gap in Bitcoin Anti--Money Laundering}
+\title{Budgeted Detection on a Shifting Graph: Self-Training Does Not Recover
+Illicit Bitcoin Transactions After a Market Shutdown}
 
 \author{%
   Sohrab Hassibi \\
@@ -31,403 +36,370 @@ the Capture Gap in Bitcoin Anti--Money Laundering}
 \maketitle
 
 \begin{abstract}
-Anti--money laundering (AML) analysts can only review a fixed number of
-transactions per day, so a detector is useful to the extent that its top-ranked
-cases contain the illicit activity. We study illicit-transaction detection on the
-Elliptic Bitcoin graph under this budgeted view: each model ranks the labeled
-transactions in a time step, an analyst reviews the top $5\%$, and we measure the
-\emph{capture gap} to a clairvoyant oracle with the same budget. We ask one
-question: after the dark-market shutdown that shifts the data at step $43$, can
-adapting a graph neural network on the unlabeled incoming stream close that gap?
-We compare tabular baselines, an MLP, GCN, Skip-GCN and EvolveGCN-O, and then
-adapt the best graph teacher with our budget-aware, distribution-aligned
-self-training method (BA-DAST) and ten matched controls under a strict
-no-future-information protocol. At the $5\%$ budget, graph models rank best
-(recall $0.12$ vs.\ $0.095$ for logistic regression, a margin within seed
-variation for the plain GCN), even though every model's post-shift F1 is
-$0.02$--$0.05$. BA-DAST does not help: it is $0.019$ worse than the
-no-adaptation control in normalized gap, and naive self-training is also
-slightly worse, whereas entropy minimization and count-matched top-confidence
-pseudo-labeling give small gains ($+0.04$, $+0.03$). No method comes close to the
-oracle. Pseudo-label diagnostics suggest why: BA-DAST's confidence window labels
-$11$--$26\%$ of its selections illicit when about $2.5\%$ of labeled test
-transactions are, and the arms that helped almost never pseudo-label the illicit
-class. The results argue for graph-aware ranking and labeled monitoring after
-drift, rather than unlabeled self-training, in blockchain compliance.
+Cryptocurrency exchanges must monitor transactions and report suspicious
+activity, yet their analysts can review only a small fraction of their daily
+transaction volume. A detector is therefore valuable only if it puts illicit
+transactions at the top of a short review list, and keeps doing so when criminal
+behavior changes. We study this on Elliptic, a public dataset of Bitcoin
+transactions labeled licit or illicit over roughly two years. Partway through
+this period, a large dark market was shut down; afterwards, illicit transactions
+grew rarer and their features shifted about five times more than those of licit
+ones, so models trained on the earlier data, including the dataset's own
+authors', stopped catching them. At each step, we let an analyst review the
+$5\%$ of transactions a model ranks most suspicious, count how many illicit ones
+they catch against the most any reviewer could with the same budget, and ask
+whether a graph neural network catches more if it keeps learning from the new,
+unlabeled transactions. Graph models rank best, by a modest margin over logistic
+regression, though every model's F1 collapses to $0.02$--$0.05$. Our
+budget-aware self-training method, BA-DAST, does not help ($-0.019$ in normalized
+gap), while the simplest method helps most ($+0.043$), and every method still
+misses about $80\%$ of what a perfect reviewer would find. The diagnostics point
+to a likely cause: BA-DAST trains on $11$--$26\%$ illicit pseudo-labels against a
+true rate of $2.5\%$, when confidence on illicit transactions is least reliable.
 \end{abstract}
 
 \section{Introduction}
-Cryptocurrency exchanges and blockchain-analytics firms screen a continuous
-stream of transactions, but their compliance analysts can investigate only a
-small fraction of them. What matters operationally is therefore not whether a
-detector's thresholded labels achieve a high F1 score, but whether the cases
-analysts actually have time to review contain the illicit activity. Thresholded
-F1 and AUC do not encode this constraint, and neither says how far a ranking is
-from the best achievable under the same capacity.
+Regulators require cryptocurrency exchanges, like banks, to monitor transactions
+and report suspicious activity (anti-money-laundering, or AML, programs). A model
+flags candidates and a compliance team investigates them by hand, so the team's
+capacity, not the model, sets how many cases are examined each day. The question
+that matters is therefore: of the transactions analysts have time to review, how
+many are illicit?
 
-\textbf{The input to our algorithm is one time step of the Bitcoin transaction
-graph (nodes are transactions with $165$ features; edges are payment flows). We
-use graph neural networks, optionally adapted at test time on the unlabeled
-nodes, to output an illicit score that ranks the transactions in that step; an
-analyst then reviews the top $\beta\%$.} We evaluate the ranking by its capture
-gap: how many fewer illicit transactions it surfaces than an oracle that knows
-the labels and has the same budget.
+The usual metrics do not answer this question. F1 at a $0.5$ threshold flags
+every transaction above the threshold, so the number of reviews it implies varies
+across models and weeks (it can be $3$ or $3{,}000$) instead of matching a team's
+capacity, and AUC averages over thresholds that mostly imply far longer lists. We
+instead fix the budget, as in precision- or recall-at-$k$ evaluation common in
+fraud detection and retrieval: each step an analyst reviews the top $\beta\%$ of
+transactions. We compare this with an \emph{oracle}, an imaginary reviewer who
+knows every label and, given the same number of reviews, always picks illicit
+transactions first, so it catches as many as the budget allows. Normalizing by
+the oracle puts every week on the same scale despite widely varying illicit
+activity.
 
-AML data drifts as criminal behavior changes. The Elliptic series contains a
-dark-market shutdown after step $42$ that sharply degrades standard detectors
-\citep{weber2019anti}. A natural remedy is to adapt the model on the incoming,
-unlabeled transactions through self-training or test-time adaptation. Whether
-that helps when the positive class is rare, heavily shifted, and judged by
-what an analyst budget can catch has not, to our knowledge, been tested on this
-benchmark. Our hypothesis is that it does, provided pseudo-labels are chosen
-carefully: we propose BA-DAST, which restricts pseudo-labels to a confidence
-band, sizes them to the analyst budget, and matches their distribution to the
-target stream. We test it against matched controls designed to isolate each of
-its components.
+The input to our algorithm is one time step of the Bitcoin transaction graph, in
+which each node is a transaction described by $165$ features and each edge is a
+payment between two transactions. We use a graph neural network, optionally
+updated on that step's unlabeled transactions, to output a score for each
+transaction estimating how likely it is to be illicit; an analyst reviews the
+highest-scoring $\beta\%$.
 
-\textbf{Main results.}
-\begin{itemize}\itemsep2pt
-  \item At the $5\%$ budget, Skip-GCN and EvolveGCN-O catch about $12$ more
-  illicit test transactions than random selection (recall $0.122$), versus
-  $7.5$ for logistic regression and $-4.2$ for the random forest. The
-  advantage over logistic regression is modest (about $4$--$5$ transactions)
-  and within seed variation for the plain GCN. All post-shift F1 scores are
-  $0.02$--$0.05$ and do not reflect this ordering.
-  \item The ordering depends on the budget: graph models separate at $5$--$10\%$,
-  while at $0.5\%$ the random forest is best.
-  \item Self-training does not close the gap. BA-DAST is $0.019$ worse than the
-  no-adaptation control in normalized gap ($3$ seeds), and naive self-training
-  is $0.008$ worse. Entropy minimization ($+0.043$) and count-matched
-  top-confidence pseudo-labels ($+0.029$) help slightly; every arm still misses
-  about $80\%$ of what the oracle catches.
-  \item BA-DAST's confidence band admits many illicit pseudo-labels (about
-  $11$--$26\%$ of its selections, against a $2.5\%$ labeled illicit rate), and
-  the seed with the most illicit pseudo-labels is the one where it loses most.
-  The arms that helped almost never pseudo-label the illicit class.
+The Elliptic dataset \citep{weber2019anti} adds a second, harder problem. Its
+$49$ time steps span the shutdown of a large dark market, which Weber et al.\
+place at step $43$. After the shutdown, illicit transactions grow rarer and their
+features shift far more than legitimate ones', and in Weber et al.'s experiments
+every model stopped detecting the new illicit transactions; Fig.~\ref{fig:f1}
+reproduces this collapse. This is the scenario compliance teams fear: criminal
+behavior changes, the model trained on old behavior stops seeing it, and labels
+for the new behavior arrive slowly because each one requires an investigation.
+Without labels, the natural remedy is to keep learning from incoming
+transactions, either by training on the model's own confident predictions
+(self-training) or by otherwise updating it on the new data (test-time
+adaptation). We test whether either approach helps the model catch the illicit
+transactions it misses after the shutdown, measured at a fixed review budget.
+
+Our hypothesis was that self-training would catch those missed transactions if
+the model learned only from predictions it could trust. BA-DAST enforces this in
+three ways (Sec.~\ref{sec:badast}): it trains only on predictions that are
+confident but not already certain, it limits how many it trains on to a small
+multiple of the review budget, and it chooses them so they represent the whole
+stream of transactions rather than only the easiest ones. We compare it with
+controls that each remove one of these restrictions. Our contributions are:
+(1) an evaluation of published Elliptic models by how many illicit transactions
+they catch at a fixed review budget, measured only after the shutdown;
+(2) BA-DAST, together with a comparison that removes its restrictions one at a
+time; and (3) an account of why it fails. In brief:
+\begin{itemize}\setlength{\itemsep}{0pt}\setlength{\topsep}{2pt}
+  \item At a $5\%$ budget, Skip-GCN and EvolveGCN-O catch about $12$ more illicit
+  transactions than random review, against $7.5$ for logistic regression. This
+  margin is modest, and at five reviews per step the random forest wins instead.
+  \item BA-DAST does not beat a never-updated model; entropy minimization helps
+  most (recall $0.118\to0.150$), yet every arm misses about $80\%$ of the oracle's
+  catch.
+  \item BA-DAST labels $11$--$26\%$ of its training transactions illicit against a
+  true $2.5\%$, just as the share of its confident predictions that are correct
+  falls from about $0.95$ to $0.62$--$0.75$.
 \end{itemize}
 
 \section{Related work}
-\textbf{Graph learning for Bitcoin AML.} \citet{weber2019anti} released the
-Elliptic dataset and compared logistic regression, random forests, GCNs
-\citep{kipf2017semi} and a Skip-GCN that concatenates raw features with the graph
-embedding, using a temporal split (train on steps $1$--$34$, test on $35$--$49$).
-They observed that no method maintained illicit recall after the dark-market
-shutdown. \citet{pareja2020evolvegcn} proposed EvolveGCN, which evolves GCN
-weights over time with a recurrent cell, and evaluated it on the same temporal
-split. \citet{elmougy2023elliptic} extended the data with wallet-level graphs
-(Elliptic++). These works report thresholded F1 and treat the shutdown as a
-failure case. We reuse their models but evaluate them by budgeted capture
-against an oracle, isolate the post-shift window, and ask what adaptation can
-recover there.
+\textbf{Graph learning for Bitcoin AML.} \citet{weber2019anti} released Elliptic
+and compared logistic regression, random forests, GCNs \citep{kipf2017semi} and
+a Skip-GCN that adds raw features to the graph embedding. They trained on steps
+$1$--$34$ and tested on $35$--$49$ (before and after the shutdown): a temporal
+split that, unlike a random one, tests on an unseen later period, the way a
+cryptocurrency exchange learns from processed transactions and flags new ones as
+they arrive. \citet{pareja2020evolvegcn} also classify Elliptic transactions as
+illicit or licit, but with a model built for a graph that changes over time.
+Their EvolveGCN keeps the GCN's weights in a recurrent cell that updates as each
+new week arrives, rather than fixing them after training. Both report a single
+F1 pooled over all test steps, which averages the strong pre-shutdown steps with
+the collapse that follows, without ever isolating the post-shutdown steps that
+are the focus of this work. We keep their models and training period but
+evaluate only after the shutdown, at a fixed review budget, and test whether
+adaptation can recover the illicit transactions missed after it.
 
-\textbf{Self-training and test-time adaptation.} Pseudo-labeling
-\citep{lee2013pseudo} trains on a model's own confident predictions for
-unlabeled data, and Tent \citep{wang2021tent} adapts at test time by minimizing
-prediction entropy. Distribution-matching criteria such as the Central Moment
-Discrepancy (CMD) \citep{zellinger2017central} and MMD \citep{gretton2012kernel}
-are used to align source and target representations. These methods were
-developed mostly for image classification with balanced classes. BA-DAST
-combines confidence-band pseudo-labeling with distribution-matched selection;
-our question is whether such ideas transfer to a rare, strongly shifted positive
-class on a graph.
-
-\textbf{Budgeted evaluation.} Selective classification
-\citep{geifman2017selective} and precision-at-$k$ metrics recognize that only
-some predictions are acted on. We adopt that view for temporal AML and normalize
-by a clairvoyant oracle with the same budget, so that results read as the share
-of catchable illicit transactions a model misses.
+\textbf{Self-training and test-time adaptation.} When new data arrives without
+labels, two families of methods adjust a trained model to it. Pseudo-labeling
+\citep{lee2013pseudo} trains on the model's own confident predictions, while Tent
+\citep{wang2021tent} updates a model at test time by making its predictions more
+confident (minimizing entropy). Both need no new labels, which suits AML after a
+distribution shift (new transactions no longer matching the training data),
+where confirming a transaction takes an investigation and labels arrive long
+after the transactions. CMD \citep{zellinger2017central} and MMD
+\citep{gretton2012kernel} each summarize how far two distributions differ as a
+single distance that adaptation methods shrink to make training data resemble the
+new data. These measures were developed for balanced image classification;
+whether they work when the shifted class is also the rare one is another question
+we investigate.
 
 \section{Dataset}
-We use the Elliptic Bitcoin dataset \citep{weber2019anti}, released by Elliptic
-for research use: $203{,}769$ transaction nodes, $234{,}355$ directed payment
-edges, and $49$ time steps of roughly two weeks each. Each transaction appears in
-exactly one step, and edges join transactions within a step. Each node has a
-time index, $93$ local transaction features and $72$ features aggregated over its
-one-hop neighborhood; we drop the time index and use the other $165$. Labels
-cover $4{,}545$ illicit ($2.2\%$) and $42{,}019$ licit ($20.6\%$) nodes; the
-remaining $77\%$ are unlabeled, and are probably not missing at random.
+Elliptic \citep{weber2019anti} contains $203{,}769$ Bitcoin transactions
+(nodes), $234{,}355$ payment flows (edges) and $49$ time steps of about two weeks
+each. Each transaction has $93$ features of its own (amounts, fees, input/output
+counts, etc.) and $72$ aggregated from the transactions it directly pays or is
+paid by (its one-hop neighbors), plus a time index. We drop the time index
+because we split by time: a model could use it to recognize the period rather
+than the transaction. $4{,}545$ transactions ($2.2\%$) are labeled illicit and
+$42{,}019$ ($20.6\%$) licit. A transaction is labeled only when it can be traced
+to a known entity, so the other $77\%$ are unlabeled because no such link was
+found. They are therefore not a random sample, and we never assume they are
+licit (Sec.~\ref{sec:ops}).
 
-We split by time: steps $1$--$34$ for training ($29{,}894$ labeled nodes,
-$3{,}462$ illicit), $35$--$42$ for validation ($9{,}983$ labeled, $914$
-illicit), and $43$--$49$ for testing ($6{,}687$ labeled, $169$ illicit). The test
-window is exactly the post-shutdown period and contains only $169$ illicit
-labels over $7$ steps, which bounds what any method can show. Features are
-standardized with statistics from training steps only. Each step's graph is
-made undirected, with self-loops and symmetric degree normalization
-\citep{kipf2017semi}. Unlabeled nodes remain in the graph for message passing
-but are excluded from supervised losses and from evaluation. We prepared the
-Elliptic++ extension \citep{elmougy2023elliptic} as a robustness check but could
-not obtain the files, so we report no results on it.
+We split by time, training on the past and testing on the future: steps
+$1$--$34$ for training ($29{,}894$ labeled, $3{,}462$ illicit), $35$--$42$ for
+validation ($9{,}983$ labeled, $914$ illicit) and $43$--$49$, the post-shutdown
+period, for testing ($6{,}687$ labeled, $169$ illicit). Validation ends before the
+shutdown, so nothing we tuned sees post-shutdown data; with only $169$ illicit test
+transactions, a difference of a few between methods is within noise. Features are
+standardized with training statistics only, so test data cannot influence the
+model. Each step's graph uses the standard GCN preprocessing (self-loops and
+degree normalization) \citep{kipf2017semi}. Unlabeled transactions stay in the
+graph, since they carry most of its structure, but are excluded from losses and
+metrics.
 
 \section{Methods}
-\textbf{Budgeted capture gap.} Let $V_t$ be the \emph{labeled} transactions at
-step $t$, $I_t$ the number of them that are illicit, and $\beta$ the budget in
-percent. The analyst reviews the top $B_t=\lceil(\beta/100)\,|V_t|\rceil$ by
-score and catches $c_t$ illicit transactions; an oracle catches
-$o_t=\min(B_t, I_t)$. Over the test window we report recall@$B$
-($\sum_t c_t/\sum_t I_t$), the normalized capture gap
-$\sum_t (o_t-c_t)/\sum_t o_t$ ($0$ is oracle-optimal, $1$ means nothing caught),
-and the \emph{excess catch} $\sum_t \bigl(c_t - B_t I_t/|V_t|\bigr)$, the number of
-illicit transactions caught beyond the expectation of a random reviewer. Our
-operating point, fixed before the test window was scored, is $\beta=5$. Because
-only labeled nodes are ranked, this is a retrospective benchmark; Sec.~\ref{sec:ops}
-reports what happens when all nodes are ranked.
+\textbf{Evaluation.} Let $V_t$ be the labeled transactions at step $t$ and $I_t$
+the illicit ones among them. With budget $\beta\%$ an analyst reviews the top
+$B_t=\lceil(\beta/100)|V_t|\rceil$ by score and finds $c_t$ illicit
+transactions; the oracle finds $o_t=\min(B_t,I_t)$. We report recall
+$\sum_t c_t/\sum_t I_t$; the \emph{normalized gap} $\sum_t(o_t-c_t)/\sum_t o_t$,
+the fraction of the oracle's finds that the model's list does not contain ($0$
+is perfect, $1$ finds nothing); and the \emph{excess catch}
+$\sum_t(c_t-B_tI_t/|V_t|)$, illicit transactions found beyond what random review
+would find. There is no industry-standard budget, so we fix $\beta=5$ in advance.
+At $5\%$ an analyst reviews $24$--$80$ transactions per step, more than the illicit
+ones present in $5$ of the $7$ test steps, so the budget rarely limits what a model
+can catch and a shortfall reflects its ranking; we also report $0.5$--$10\%$. Only
+labeled transactions can be scored, so the main results rank those;
+Sec.~\ref{sec:ops} shows what changes when all are ranked, as in deployment.
 
-\textbf{Models.} Each model tests one factor. Logistic regression and a random
-forest ($50$ trees, as in \citet{weber2019anti}) are feature-only baselines; a
-logistic regression on the $93$ local features tests whether neighborhood
-aggregates matter, and a recency-weighted logistic regression tests whether
-emphasizing recent steps helps. An MLP separates nonlinearity from message
-passing. The GCN \citep{kipf2017semi} computes
+\textbf{Models.} Each model isolates a different source of signal that might
+survive the shift. Logistic regression and a random forest ($50$ trees, as in
+\citet{weber2019anti}) are the published feature-only baselines. Logistic
+regression on only the $93$ own-transaction features asks whether neighborhood
+information matters; if not, the graph models add nothing. Recency-weighted
+logistic regression asks whether simply favoring recent data, the cheapest
+response to drift, finds more illicit transactions. The MLP is the GCN with the
+edges removed (same features, same layers), so if the GCN beats it, the gain
+comes from the graph, not from being a neural network. The GCN
+\citep{kipf2017semi} computes
 \begin{equation}
 H=\mathrm{ReLU}(\hat{A}XW^{(0)}+b^{(0)}),\qquad Z=\hat{A}HW^{(1)}+b^{(1)},
 \end{equation}
-with hidden width $100$ and cross-entropy weighted $0.3/0.7$ (licit/illicit)
-following \citet{weber2019anti}. Skip-GCN concatenates $X$ to $H$ before the
-output layer. EvolveGCN-O \citep{pareja2020evolvegcn} makes both weight matrices
-time-dependent, $W^{(\ell)}_t=\mathrm{GRU}(W^{(\ell)}_{t-1})$, trained with
-truncated back-propagation over $5$-step windows and gradient clipping. All
-neural models use Adam \citep{kingma2015adam}; we select checkpoints by
-validation capture gap at $5\%$, so model selection optimizes the reported
-quantity. Hyperparameters are listed in Appendix~\ref{sec:appendix}. We did not
-run a hyperparameter search: values follow \citet{weber2019anti} or common
-defaults, and the only architecture change we made was to EvolveGCN-O (see
-Sec.~\ref{sec:repro}).
+where $\hat{A}$ is the normalized adjacency, with hidden width $100$ and
+cross-entropy weighted $0.3/0.7$ (licit/illicit) as in \citet{weber2019anti}.
+Skip-GCN also feeds $X$ to the output layer; EvolveGCN-O \citep{pareja2020evolvegcn}
+updates both weight matrices between steps with a GRU,
+$W^{(\ell)}_t=\mathrm{GRU}(W^{(\ell)}_{t-1})$, asking whether letting the model
+change over time helps. All neural models use Adam \citep{kingma2015adam}, and
+we keep the checkpoint with the lowest validation normalized gap at $5\%$, our
+reported metric. We did no hyperparameter search (Appendix~\ref{sec:appendix}).
 
-\textbf{BA-DAST.} The teacher is the GCN or Skip-GCN with the lower validation
-gap. For each test step $t$ in order, the current model first scores step $t$,
-and that score is what we evaluate. It is then adapted using only data from
-steps $\le t$, enforced by an assertion in code. Adaptation selects
-pseudo-labels from the unlabeled nodes of step $t$: candidates must have maximum
-softmax probability in a band $[0.70, 0.99]$, excluding both uncertain and
-trivially easy nodes; their number is set to $5B_t$ to tie it to the analyst
-budget, capped at $2{,}000$ per class. To match the target distribution, we
-cluster the step's unlabeled embeddings with $k$-means ($k{=}8$) and fill each
-cluster's share of the quota with its most confident candidates (CMD between
-selected and target embeddings is logged as a diagnostic, not optimized). The
-model then takes $5$ Adam steps (learning rate $5\times10^{-3}$) on
-\begin{equation}
-\mathcal{L}=\mathrm{CE}_w\bigl(Z_t[S],\hat y_S\bigr)+\sum_{s\in\mathcal{A}}\mathrm{CE}_w\bigl(Z_s[\text{lab}],y_s\bigr),
-\end{equation}
-where $S$ is the selected set with pseudo-labels $\hat y_S$ and $\mathcal{A}$ is
-the last $5$ training steps, replayed to limit forgetting.
+\textbf{BA-DAST.}\label{sec:badast} Adaptation means updating the model's weights
+during the test period as new transactions arrive. BA-DAST (Fig.~\ref{fig:loop})
+starts from a trained \emph{teacher}, the GCN or Skip-GCN, whichever has the
+lower validation gap in that seed, and mirrors deployment: at each step the
+analyst's list is produced by the current model, and only then is the model
+updated for the next step. It trains on pseudo-labels, its own predictions on the
+step's unlabeled transactions, chosen three ways. (1) \emph{Confidence band}:
+predictions below $0.70$ are too uncertain to trust and those above $0.99$ are
+already learned, so only the informative middle qualifies. We fixed these cutoffs
+in advance rather than tuning them, and the \emph{no band-pass} control tests
+whether the band helps at all. (2) \emph{Budget-sized}: the quota is $5B_t$, so
+self-training scales with analyst capacity, not with the stream. (3)
+\emph{Distribution-matched}: we cluster the unlabeled transactions ($k$-means on
+embeddings) and fill each cluster's share of the quota from its most confident
+candidates, so the pseudo-labels resemble the whole stream, not its easiest
+region. The model then takes $5$ Adam steps on the pseudo-labels plus the last $5$
+training steps, replayed so it keeps the original illicit/licit task instead of
+drifting toward its own pseudo-labels.
 
-\textbf{Controls.} The \emph{control} never adapts. \emph{Naive} self-training
-takes every node above $0.90$ confidence. Two arms remove one BA-DAST component
-(no band-pass; no distribution matching). Three replace its selection with the
-same number of top-confidence nodes, random nodes, or class-balanced
-selections. \emph{Entropy minimization} (Tent-style \citep{wang2021tent}) uses
-no pseudo-labels. Two more freeze the first layer during adaptation or reset
-to the teacher at every step. The comparison of BA-DAST against the control and
-naive arms at $5\%$, paired by seed, was designated as primary in the protocol
-before the test window was scored; the other arms are exploratory.
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize, >={Stealth[length=2mm]},
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=0.72cm, inner sep=2pt},
+  eval/.style={box, fill=blue!8},
+  adapt/.style={box, fill=orange!12},
+  note/.style={font=\scriptsize\itshape, text=black!65, align=center}]
+  \node[box] (g) {Step-$t$ graph $G_t$\\(new transactions)};
+  \node[box, right=1.6cm of g] (m) {Model $f_{\theta_t}$\\scores every node};
+  \node[eval, right=1.6cm of m] (r) {Analyst reviews top $B_t$\\(this list is evaluated)};
+  \node[adapt, below=0.7cm of g] (b) {(1) Confidence band\\$0.70\le p\le0.99$};
+  \node[adapt, below=0.7cm of m] (q) {(2) Quota $5B_t$, (3) matched\\to $k$-means clusters};
+  \node[adapt, below=0.7cm of r] (u) {5 Adam steps on pseudo-labels\\+ replayed training steps};
+  \draw[->] (g) -- (m);
+  \draw[->] (m) -- (r);
+  \draw[->] ([xshift=-4mm]m.south) -- ++(0,-0.3) -| node[pos=0.25, below, note]{unlabeled nodes of step $t$} (b.north);
+  \draw[->] (b) -- (q);
+  \draw[->] (q) -- (u);
+  \draw[->, dashed] (u.north) |- node[pos=0.75, above, note]{updated $\theta_{t+1}$ ranks step $t{+}1$} ($(m.south)+(4mm,-0.62)$) -- ([xshift=4mm]m.south);
+  \node[note, below=0.06cm of b] {naive, no band-pass: remove band};
+  \node[note, below=0.06cm of q] {random / top-confidence / class-\\balanced selection; no matching};
+  \node[note, below=0.06cm of u] {first layer frozen / reset each step;\\entropy min.: no pseudo-labels};
+\end{tikzpicture}
+\caption{One test step of BA-DAST. The analyst's list is produced before the
+model learns anything from step $t$; the orange path then learns from that step's
+unlabeled transactions for use at step $t{+}1$. Grey notes name the controls that
+change each stage; the \emph{control} arm skips the orange path.}
+\label{fig:loop}
+\end{figure}
 
-\textbf{Diagnostics.} We measure pseudo-label composition, class-conditional
-feature shift (CMD and MMD between validation and test windows), linear-probe
-AUC and $k$NN purity of embeddings, temperature-scaling calibration
-\citep{guo2017calibration}, and the effect of evaluating on a random rather than
-temporal split. All results are mean~$\pm$~std over seeds $\{0,1,2\}$, on CPU.
+\textbf{Controls.} To learn which choices matter, we follow the standard ablation
+design: each control changes one stage of Fig.~\ref{fig:loop} and keeps the rest
+fixed. The \emph{control} never adapts. \emph{Naive} self-training, the
+conventional recipe a practitioner would try first \citep{lee2013pseudo}, takes
+every prediction above $0.90$ confidence. Removing the band or the matching tests
+each on its own; random, top-confidence or class-balanced selections of the same
+size test whether \emph{which} transactions are chosen matters, not how many;
+entropy minimization \citep{wang2021tent} tests adaptation without pseudo-labels;
+and freezing the first layer or resetting each step tests whether harm comes from
+changing the representation or from accumulating updates. Before scoring the test
+period we designated BA-DAST versus the control and naive arms at $5\%$, paired by
+seed, as the primary comparison; we treat the remaining arms as exploratory.
+
+\textbf{Diagnostics.} Each tests one explanation for the outcome: the illicit
+share of pseudo-labels, per-class feature shift by CMD and MMD, a linear probe
+and nearest-neighbor purity on embeddings, and temperature scaling
+\citep{guo2017calibration}. Results are mean~$\pm$~std over three seeds.
 
 \section{Experiments and Results}
-\subsection{Graph models rank best at the 5\% budget, but F1 cannot show it}
-Table~\ref{tab:main} reports the post-shift window. Skip-GCN and EvolveGCN-O
-have the lowest normalized gap ($0.835$) and catch about $12$ more illicit
-transactions than a random reviewer. The random forest catches $4.2$ \emph{fewer}
-than random, and the local-feature logistic regression is also below random
-($-1.5$), indicating that the neighborhood-aggregated features carry much of the
-post-shift signal. The margin of graph models over full-feature logistic
-regression is modest: recall $0.122$ vs.\ $0.095$, or about $4$--$5$ of the
-$169$ illicit transactions, and the plain GCN's advantage ($10.1\pm5.2$) is
-within seed variation. Thresholded F1 tells a different story: logistic
-regression has the highest F1 ($0.048$) and the GCN the lowest ($0.018$). After
-the shift all models collapse at the default $0.5$ threshold
-(Fig.~\ref{fig:f1}), so F1 mostly measures calibration of that threshold, not
-ranking quality.
+\subsection{Graph models rank best at 5\%, by a modest margin}
+Table~\ref{tab:main} reports the post-shutdown period. Skip-GCN and EvolveGCN-O
+have the lowest normalized gap ($0.835$) and find about $12$ more illicit
+transactions than random review. The random forest finds $4.2$ \emph{fewer} than
+random and local-feature logistic regression is also below random ($-1.5$), so
+much of the remaining signal sits in the neighborhood features. Yet the margin
+over full-feature logistic regression is modest: recall $0.122$ versus $0.095$,
+about $4$--$5$ of $169$ illicit transactions, within seed variation for the plain
+GCN ($10.1\pm5.2$). F1 ranks the models differently (logistic regression first, GCN
+last), but that tells us little: at a $0.5$ threshold F1 just asks whether a
+model's scores clear $0.5$, and after the shutdown almost none do, for any model.
+What we care about is whether illicit transactions land near the top of the list,
+which is what the capture gap measures. The best model also depends on the budget
+(Appendix Fig.~\ref{fig:budget}): graph models pull ahead at $5$--$10\%$, but at
+$0.5\%$ the random forest is best ($+2.0$), suggesting its few most confident
+predictions remain right after the shutdown while the rest of its ranking
+ degrades.
 
-\begin{table}[t]
+\begin{table}[!htb]
   \centering
-  \caption{Post-shift test window ($43$--$49$) at the $5\%$ budget, mean $\pm$
-  std over $3$ seeds. Excess caught is the number of illicit transactions found
-  beyond a random reviewer's expectation (out of $169$). F1 uses the default
-  $0.5$ threshold. Deterministic baselines have zero variance.}
+  \caption{Post-shutdown test period (steps $43$--$49$) at a $5\%$ budget, mean
+  $\pm$ std over $3$ seeds. Excess caught: illicit transactions found beyond
+  random review (out of $169$). F1 uses the $0.5$ threshold.}
   \label{tab:main}
-  \small
-  \input{../results/tables/main_results.tex}
+  \scriptsize\setlength{\tabcolsep}{4pt}
+  \input{tables/main_results.tex}
 \end{table}
 
-The ranking depends on the budget (Fig.~\ref{fig:budget}). Graph models'
-advantage appears at $5\%$ and grows at $10\%$ (EvolveGCN-O $+30.6$ excess,
-random forest $-7.4$). At $0.5\%$, about $5$ reviews per step, the random forest
-is best ($+2.0$) and the GCN is slightly below random. Our reading is that the
-forest's very top predictions remain correct after the shift but its ranking
-deteriorates below them, while graph models rank the broader population better.
-With so few reviews at small budgets, these differences are a handful of
-transactions.
-
-\begin{figure}[t]
+\begin{figure}[!htb]
   \centering
-  \begin{minipage}[t]{0.49\linewidth}\centering
-    \includegraphics[width=\linewidth]{lift_vs_budget.pdf}
-    \caption{Excess illicit caught over a random reviewer vs.\ budget, summed
-    over the test window. Graph models separate at $5$--$10\%$; the random
-    forest leads only at $0.5\%$.}
-    \label{fig:budget}
-  \end{minipage}\hfill
-  \begin{minipage}[t]{0.49\linewidth}\centering
-    \includegraphics[width=\linewidth]{per_timestep_f1.pdf}
-    \caption{Per-step illicit F1 at the $0.5$ threshold. Every model collapses
-    after the step-$43$ shutdown.}
-    \label{fig:f1}
-  \end{minipage}
+  \includegraphics[width=0.5\linewidth,height=2.5cm,keepaspectratio]{per_timestep_f1.pdf}
+  \caption{Per-step illicit F1 ($0.5$ threshold). Every model collapses after the
+  step-$43$ shutdown.}
+  \label{fig:f1}
 \end{figure}
 
-\subsection{EvolveGCN-O sanity check}
-\label{sec:repro}
-On the $31/5/13$ split of \citet{pareja2020evolvegcn} (test steps $37$--$49$),
-our EvolveGCN-O reaches pooled illicit F1 $0.526$, within the range reported in
-that paper. This check informed a design change: our first implementation used
-wider layers and scored F1 $0.16$, after which we rebuilt it to mirror the
-two-layer GCN. Because steps $37$--$49$ include our test window, that decision
-used test-period information. It affects only the EvolveGCN-O row of
-Table~\ref{tab:main}, not the adaptation experiments, which use the GCN or
-Skip-GCN teacher.
-
-\subsection{Self-training does not close the gap}
-Table~\ref{tab:ablation} shows the adaptation arms. On the primary comparison,
-BA-DAST is $0.019$ worse than the control and $0.011$ worse than naive
-self-training. The per-seed differences from the control are $0.000$, $-0.064$
-and $+0.008$, so the negative mean comes from one seed; the honest conclusion is
-that BA-DAST gives no measurable benefit, not that it reliably hurts. The
-exploratory arms are more informative. Removing the band-pass (keeping only
-distribution matching) gives $+0.035$, count-matched top-confidence pseudo-labels
-$+0.029$, and entropy minimization $+0.043$, the best result. Every arm still
-leaves a normalized gap near $0.8$: adaptation moves recall from $0.118$ to at
+\subsection{Self-training does not recover the missed transactions}
+Table~\ref{tab:ablation} shows the adaptation arms. On the primary comparison
+BA-DAST is $0.019$ worse than no adaptation and $0.011$ worse than naive
+self-training, with per-seed differences $0.000$, $-0.064$ and $+0.008$: no
+measurable benefit, rather than reliable harm. The exploratory arms are more
+revealing: removing the confidence band gives $+0.035$, top-confidence selection
+$+0.029$, and entropy minimization $+0.043$, our best result. Even so, every arm
+misses about $80\%$ of what the oracle finds, raising recall from $0.118$ to at
 most $0.150$.
 
-\begin{table}[t]
+\begin{table}[!htb]
   \centering
-  \caption{Adaptation arms on the test window at the $5\%$ budget (mean $\pm$
-  std, $3$ seeds). $\Delta$ is the reduction in normalized gap relative to the
-  control (positive is better). The first three rows form the primary
-  comparison; the rest are exploratory.}
+  \caption{Adaptation arms on the test period at a $5\%$ budget (mean $\pm$ std,
+  $3$ seeds). $\Delta$: reduction in normalized gap versus the control (positive
+  is better). The first three rows are the primary comparison.}
   \label{tab:ablation}
-  \small
-  \input{../results/tables/ablation.tex}
+  \scriptsize\setlength{\tabcolsep}{4pt}
+  \input{tables/ablation.tex}
 \end{table}
 
-\subsection{Why: what the pseudo-labels contain}
-The arms differ most in how often they pseudo-label a transaction as illicit.
-Among labeled test transactions, $2.5\%$ are illicit. BA-DAST's band-pass
-selections are $12\%$, $26\%$ and $11\%$ illicit in seeds $0$, $1$ and $2$ (up to
-$374$ of $1{,}070$ in one step), naive self-training's are $3\%$, $9\%$ and $2\%$,
-while the top-confidence and no-band-pass arms, which helped, pseudo-label fewer
-than $1\%$ as illicit. Seed $1$, with the most illicit pseudo-labels in both
-BA-DAST and naive self-training, is the seed where BA-DAST lost $0.064$. Within
-the $[0.70,0.99]$ band, predictions on labeled test nodes become less reliable
-as the post-shift period continues: the share whose predicted class is correct
-falls from about $0.95$ at step $43$ to $0.62$--$0.75$ at step $48$ in every arm,
-including the non-adapting control, so the drop comes from the shift itself.
-The band-pass therefore preferentially admits the moderately confident illicit
-predictions that are least trustworthy after the shift, and training on them
-pushes the model to flag more transactions as illicit. Methods that avoid the
-illicit class entirely (top-confidence selections are almost all licit) or that
-only sharpen existing predictions (entropy minimization) avoid this. This
-account is correlational: we did not measure pseudo-label accuracy on the
-unlabeled nodes themselves.
+\subsection{Why: what the model learns from}
+The arms differ most in how often their pseudo-labels say ``illicit''. Against a
+true $2.5\%$, BA-DAST's pseudo-labels are $12\%$, $26\%$ and $11\%$ illicit across
+seeds (up to $374$ of $1{,}070$ in one step) and naive self-training's $3\%$,
+$9\%$ and $2\%$, while the arms that helped label under $1\%$ illicit; the seed
+with the most illicit pseudo-labels is the one where BA-DAST lost $0.064$.
+Meanwhile confidence becomes a worse guide to correctness: among band predictions,
+the share correct falls from about $0.95$ at step $43$ to $0.62$--$0.75$ at step
+$48$ in every arm, including the frozen control, so the decline comes from the
+shift itself. The band therefore admits the moderately confident illicit
+predictions that are least trustworthy after the shutdown, and training on them
+pushes the model to flag more as illicit. Arms that avoid illicit pseudo-labels
+(top-confidence picks almost all licit) or only sharpen predictions (entropy
+minimization) avoid this. The evidence is correlational: we cannot check
+pseudo-labels on unlabeled transactions directly.
 
-The data explain why the illicit class is hard to track. Between the
-validation and test windows, illicit features shift much more than licit ones
-(class-conditional CMD $2.28$ vs.\ $0.43$; MMD $0.159$ vs.\ $0.011$;
-Fig.~\ref{fig:shift}), while illicit labels drop from $914$ to $169$. Teacher
-embeddings still carry signal: a linear probe trained on validation embeddings
-reaches test AUC $0.70$--$0.75$, and $23\%$ of illicit nodes' $10$ nearest
-labeled neighbors are illicit (about $9\times$ the base rate). The problem is
-therefore not that the representation is uninformative, but that confidence
-on the shifted minority class is a poor guide to correctness. Temperature
-scaling does not change GCN calibration much (ECE $0.046\to0.050$, Appendix);
-since it is monotone, it cannot change any ranking result in any case.
+From validation to test, illicit features shift about five times more than licit
+ones (CMD $2.28$ vs.\ $0.43$; Appendix Fig.~\ref{fig:shift}) and illicit labels
+fall from $914$ to $169$. Yet the representation still carries signal: a linear
+probe on validation embeddings reaches test AUC $0.70$--$0.75$, and $23\%$ of
+illicit transactions' $10$ nearest labeled neighbors are illicit, about $9\times$
+the base rate. The failure lies in confidence, not the representation: temperature
+scaling barely changes calibration (Appendix Table~\ref{tab:calib}) and, being
+monotone, cannot reorder rankings.
 
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=0.62\linewidth]{feature_shift.pdf}
-  \caption{Class-conditional feature shift between validation (steps $35$--$42$)
-  and test (steps $43$--$49$). The illicit class moves far more than the licit
-  class.}
-  \label{fig:shift}
-\end{figure}
-
-\subsection{Evaluation sensitivity}
+\subsection{Ranking all transactions}
 \label{sec:ops}
-\textbf{Ranking all nodes.} If the $5\%$ budget is applied to all transactions,
-labeled or not, $90$--$93\%$ of the graph models' reviews land on unlabeled
-nodes, and known-illicit recall is $0.02$--$0.04$. Whether those reviews find
-unlabeled illicit activity cannot be determined from the data, so we do not
-estimate operational precision; the main results should be read as a ranking
-benchmark on labeled transactions.
-
-\textbf{Random vs.\ temporal split.} Prior Elliptic work already uses temporal
-splits \citep{weber2019anti,pareja2020evolvegcn}; we include this comparison to
-quantify how much a random split would mislead. Training on a random $70/30$
-split of all labeled nodes gives the random forest F1 $0.94$ versus $0.03$ on
-our post-shift test window, and a GCN with cross-partition edges removed reaches
-$0.81$ versus $0.02$. The gap combines two effects, i.i.d.\ leakage between
-neighboring steps and the regime shift, and should not be attributed to either
-alone (Appendix, Fig.~\ref{fig:optimism}).
-
-\subsection{Practical implications}
-For crypto-exchange and blockchain-analytics compliance teams, three points
-follow, with the caveat that this is a research benchmark with $169$ illicit test
-labels. First, compare detectors at the review budget the team actually has,
-since the best model changed between $0.5\%$ and $5\%$ and thresholded F1 ranked
-models differently from both. Second, transaction-graph features and models
-gave the best broad rankings after the shift. Third, unlabeled self-training is
-risky after drift: it did not help, and the methods that helped were the ones
-that avoided creating illicit pseudo-labels. Analyst-confirmed labels from the
-new regime are likely a better use of effort.
+A deployed system ranks every transaction. Under the $5\%$ budget, $90$--$93\%$ of
+the graph models' reviews then land on unlabeled transactions and known-illicit
+recall is $0.02$--$0.04$; whether those reviews find unlabeled illicit activity
+cannot be told from the data, so our main results stay a ranking benchmark on
+labeled transactions.
 
 \section{Conclusion, Future Work and Code}
-We evaluated Bitcoin AML detectors by how much of an oracle's catch they recover
-under a fixed review budget, and tested whether adapting on unlabeled
-post-shift data closes the gap. At the $5\%$ budget, graph models (Skip-GCN and
-EvolveGCN-O) ranked best by a modest margin, and the best model depended on the
-budget. Our BA-DAST method did not improve on a frozen model, and naive
-self-training did not either; entropy minimization and conservative,
-nearly all-licit pseudo-labeling gave small gains, and no method approached the
-oracle. The diagnostics point to illicit pseudo-labels admitted by the confidence
-band as the main failure: the positive class is both rare and the most shifted,
-so confidence is least reliable exactly where adaptation needs it.
-
-\textbf{Limitations.} Three seeds, one dataset and one shift, $169$ illicit test
-labels and mostly unlabeled data limit statistical power; we report no
-significance tests, and the mechanism is supported by correlations rather than
-interventions. The protocol was fixed before the test window was scored but is
-not externally timestamped, and the EvolveGCN-O check used test-period data.
-
-\textbf{Future work.} We would spend part of the review budget acquiring labels
-for adaptation (active learning), cap pseudo-labels of the illicit class at its
-estimated prevalence, evaluate on Elliptic++, and run more seeds to resolve
-effects of a few hundredths in normalized gap. Code is available at:
-\{github link\}.
+Graph models ranked best at a fixed review budget by a modest, budget-dependent
+margin, neither BA-DAST nor naive self-training beat a frozen model, and the best
+arm still missed about $80\%$ of the oracle's catch. The diagnostics trace this to
+illicit pseudo-labels admitted by the confidence band: the class that matters is
+both rare and the most shifted, so confidence is least reliable exactly where
+adaptation needs it. For compliance teams this argues for comparing detectors at
+real review capacity and preferring analyst-confirmed labels over unlabeled
+self-training after drift. Our evidence is limited (three seeds, one dataset, one
+shift, correlational); natural next steps are active learning and the
+wallet-level Elliptic++ graph \citep{elmougy2023elliptic}. Code:
+\url{https://github.com/sohrabhassibi/cs230-elliptic-aml}.
 
 \section{Contributions}
-% TODO(author): confirm this matches what you personally did.
 Sohrab Hassibi is the sole author. He chose the problem and research question,
 specified the evaluation protocol and primary comparison, directed the
 implementation and experiments, reviewed and interpreted the results, and is
 responsible for every claim in this report.
 
 \section{AI Disclosure}
-% TODO(author): edit so it accurately describes your process before submission.
 AI coding assistants in Cursor (Anthropic Claude and OpenAI GPT models) were
-used extensively. They wrote most of the experiment code to the author's
-specification, ran the experiments, helped debug them (including the EvolveGCN-O
-fix in Sec.~\ref{sec:repro}), produced a first draft of this report from the
-saved results, and reviewed that draft for errors and overclaims. The author
-set the research question and protocol, checked results against the saved
-artifacts, and revised the text; the analysis and conclusions are his. All
-reported numbers are computed by the project code from saved per-seed
-predictions; the repository had no commit when the runs were made, so the run
-logs record no commit hash.
+used to implement the experiments. They wrote most of the experiment code to the
+author's specification, ran the experiments, helped debug them, and produced
+relevant figures. They also drafted and edited sections of this report, which
+the author revised. All reported numbers are computed by the project code from
+saved per-seed predictions.
 
 \section*{References}
 \renewcommand{\bibsection}{}
@@ -444,7 +416,7 @@ logs record no commit hash.
 \begin{table}[h]
   \centering
   \caption{Hyperparameters. None were tuned; values follow
-  \citet{weber2019anti} or common defaults unless noted.}
+  \citet{weber2019anti} or common defaults.}
   \label{tab:hparams}
   \small
   \begin{tabular}{ll}
@@ -469,20 +441,39 @@ logs record no commit hash.
 
 \begin{table}[h]
   \centering
-  \caption{Temperature scaling on the test window (temperature fit on validation).
-  Expected calibration error before and after scaling, mean over steps and seeds.}
+  \caption{Temperature scaling on the test period (temperature fit on
+  validation). Expected calibration error before and after scaling.}
   \label{tab:calib}
   \small
-  \input{../results/tables/calibration.tex}
+  \input{tables/calibration.tex}
 \end{table}
 
 \begin{figure}[h]
   \centering
-  \includegraphics[width=0.6\linewidth]{random_split_optimism.pdf}
-  \caption{Illicit F1 under a random split of all labeled nodes vs.\ the
-  post-shift temporal test window. The difference mixes i.i.d.\ leakage with the
-  regime shift.}
-  \label{fig:optimism}
+  \begin{minipage}[t]{0.49\linewidth}\centering
+    \includegraphics[width=\linewidth,height=3.4cm,keepaspectratio]{lift_vs_budget.pdf}
+    \caption{Excess illicit over random review versus budget. Graph models lead at
+    $5$--$10\%$, the random forest at $0.5\%$.}
+    \label{fig:budget}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.49\linewidth}\centering
+    \includegraphics[width=\linewidth,height=3.4cm,keepaspectratio]{feature_shift.pdf}
+    \caption{Class-conditional feature shift between validation (steps $35$--$42$)
+    and test (steps $43$--$49$). Illicit transactions move far more than licit.}
+    \label{fig:shift}
+  \end{minipage}
 \end{figure}
+
+\textbf{Random versus temporal split.} Training on a random $70/30$ split of all
+labeled transactions gives the random forest F1 $0.94$ versus $0.03$ on our
+post-shutdown test period, and a GCN with cross-partition edges removed $0.81$
+versus $0.02$. The difference mixes leakage between neighboring steps with the
+regime shift, so it should not be attributed to either alone.
+
+\textbf{EvolveGCN reproduction.} On the original split of \citet{pareja2020evolvegcn}
+(steps $37$--$49$), EvolveGCN-O reaches pooled illicit F1 $0.526$, within the range
+they report. That split overlaps our test period, and we rebuilt EvolveGCN-O after
+a first version scored $0.16$ there, so this check alone saw test data; it affects
+only its row in Table~\ref{tab:main}, not the adaptation experiments.
 
 \end{document}

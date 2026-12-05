@@ -1,0 +1,14 @@
+\begin{tabular}{lrrrr}
+\toprule
+Model & Norm.\ gap $\downarrow$ & Recall@5\% & Test F1 & Excess caught $\uparrow$ \\
+\midrule
+Logistic regression & 0.872 $\pm$ 0.000 & 0.095 $\pm$ 0.000 & 0.048 $\pm$ 0.000 & 7.5 $\pm$ 0.0 \\
+LR, local features only & 0.944 $\pm$ 0.000 & 0.041 $\pm$ 0.000 & 0.021 $\pm$ 0.000 & -1.5 $\pm$ 0.0 \\
+Random forest & 0.965 $\pm$ 0.008 & 0.026 $\pm$ 0.006 & 0.029 $\pm$ 0.001 & -4.2 $\pm$ 0.9 \\
+LR, recency-weighted & 0.872 $\pm$ 0.000 & 0.095 $\pm$ 0.000 & 0.035 $\pm$ 0.000 & 7.5 $\pm$ 0.0 \\
+MLP & 0.893 $\pm$ 0.004 & 0.079 $\pm$ 0.003 & 0.023 $\pm$ 0.005 & 4.8 $\pm$ 0.5 \\
+GCN & 0.851 $\pm$ 0.042 & 0.110 $\pm$ 0.031 & 0.018 $\pm$ 0.006 & 10.1 $\pm$ 5.2 \\
+Skip-GCN & 0.835 $\pm$ 0.020 & 0.122 $\pm$ 0.015 & 0.020 $\pm$ 0.002 & 12.1 $\pm$ 2.5 \\
+EvolveGCN-O & 0.835 $\pm$ 0.015 & 0.122 $\pm$ 0.011 & 0.044 $\pm$ 0.025 & 12.1 $\pm$ 1.9 \\
+\bottomrule
+\end{tabular}
