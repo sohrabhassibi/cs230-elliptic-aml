@@ -1,0 +1,84 @@
+{
+  "rf_recall_val": {
+    "value": 0.8533916849015317,
+    "source": "predictions/*.npz",
+    "git_commit": null,
+    "split": "35-42",
+    "budget": "0.5-rule"
+  },
+  "rf_recall_test": {
+    "value": 0.01775147928994083,
+    "source": "predictions/*.npz",
+    "git_commit": null,
+    "split": "43-49"
+  },
+  "rf_recall_step42": {
+    "value": 0.793584379358438,
+    "source": "predictions/*.npz",
+    "git_commit": null,
+    "split": "42"
+  },
+  "rf_recall_step43": {
+    "value": 0.0,
+    "source": "predictions/*.npz",
+    "git_commit": null,
+    "split": "43"
+  },
+  "evolvegcn_exactrepro_f1": {
+    "value": 0.5263157894736842,
+    "source": "metrics_final.json",
+    "git_commit": null,
+    "split": "31/5/13 test 37-49",
+    "published_band": [
+      0.51,
+      0.58
+    ],
+    "in_band": true
+  },
+  "badast_vs_control_gap_reduction": {
+    "value": -0.018666666666666647,
+    "source": "aggregates.json:primary_comparison",
+    "git_commit": null,
+    "budget": "5%",
+    "split": "43-49",
+    "seeds": [
+      "0",
+      "1",
+      "2"
+    ],
+    "note": "mean paired reduction in normalized capture gap; positive favours BA-DAST"
+  },
+  "badast_vs_naive_gap_reduction": {
+    "value": -0.010666666666666677,
+    "source": "aggregates.json:primary_comparison",
+    "git_commit": null,
+    "budget": "5%",
+    "split": "43-49",
+    "seeds": [
+      "0",
+      "1",
+      "2"
+    ]
+  },
+  "gcn_lift_at_primary_budget": {
+    "value": 10.119977883734856,
+    "source": "aggregates.json",
+    "git_commit": null,
+    "budget": "5%",
+    "split": "43-49"
+  },
+  "best_adaptation_arm": {
+    "value": "entropy_min",
+    "source": "aggregates.json",
+    "git_commit": null,
+    "normalized_gap": 0.7973333333333334,
+    "budget": "5%",
+    "split": "43-49"
+  },
+  "test_illicit_support": {
+    "value": 169,
+    "source": "metrics_final.json:counts",
+    "git_commit": null,
+    "split": "43-49"
+  }
+}

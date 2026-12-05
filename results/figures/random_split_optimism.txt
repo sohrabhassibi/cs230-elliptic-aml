@@ -1,0 +1,1 @@
+Pooled illicit F1 under a random split vs the temporal split. Random splits inflate performance; the GCN bar is edge-masked.

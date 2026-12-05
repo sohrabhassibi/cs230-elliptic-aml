@@ -1,0 +1,122 @@
+{
+  "git_commit": null,
+  "environment": {
+    "python": "3.12.13",
+    "platform": "macOS-26.5.1-arm64-arm-64bit",
+    "numpy": "2.5.4"
+  },
+  "protocol": {
+    "train_steps": [
+      1,
+      34
+    ],
+    "val_steps": [
+      35,
+      42
+    ],
+    "test_steps": [
+      43,
+      49
+    ],
+    "pooled_steps": [
+      35,
+      49
+    ],
+    "budget_grid_pct": [
+      0.5,
+      1.0,
+      2.0,
+      5.0,
+      10.0
+    ],
+    "primary_budget_pct": 5.0,
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "device": "cpu",
+    "class_weights": [
+      0.3,
+      0.7
+    ],
+    "pseudo_conf_lo": 0.7,
+    "pseudo_conf_hi": 0.99,
+    "pseudo_per_class_cap": 2000,
+    "anchor_replay_size": 2000
+  },
+  "total_seconds": 475.3,
+  "train_info": {
+    "elliptic": {
+      "0": {
+        "gcn": {
+          "best_epoch": 43,
+          "best_val_score": -0.1688888888888889,
+          "epochs_ran": 83
+        },
+        "skip_gcn": {
+          "best_epoch": 46,
+          "best_val_score": -0.17555555555555555,
+          "epochs_ran": 86
+        },
+        "mlp": {
+          "best_epoch": 3,
+          "best_val_score": -0.13333333333333333,
+          "epochs_ran": 43
+        },
+        "evolvegcn_o": {
+          "best_epoch": 60,
+          "best_val_score": -0.14666666666666667,
+          "select": "gap",
+          "epochs_ran": 85
+        }
+      },
+      "1": {
+        "gcn": {
+          "best_epoch": 77,
+          "best_val_score": -0.16444444444444445,
+          "epochs_ran": 117
+        },
+        "skip_gcn": {
+          "best_epoch": 49,
+          "best_val_score": -0.16666666666666666,
+          "epochs_ran": 89
+        },
+        "mlp": {
+          "best_epoch": 4,
+          "best_val_score": -0.11333333333333333,
+          "epochs_ran": 44
+        },
+        "evolvegcn_o": {
+          "best_epoch": 32,
+          "best_val_score": -0.20666666666666667,
+          "select": "gap",
+          "epochs_ran": 57
+        }
+      },
+      "2": {
+        "gcn": {
+          "best_epoch": 32,
+          "best_val_score": -0.17777777777777778,
+          "epochs_ran": 72
+        },
+        "skip_gcn": {
+          "best_epoch": 43,
+          "best_val_score": -0.1622222222222222,
+          "epochs_ran": 83
+        },
+        "mlp": {
+          "best_epoch": 4,
+          "best_val_score": -0.10888888888888888,
+          "epochs_ran": 44
+        },
+        "evolvegcn_o": {
+          "best_epoch": 78,
+          "best_val_score": -0.2,
+          "select": "gap",
+          "epochs_ran": 103
+        }
+      }
+    }
+  }
+}

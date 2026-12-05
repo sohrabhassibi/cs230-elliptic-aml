@@ -1,0 +1,18 @@
+{
+  "tables": [
+    "ablation.tex",
+    "calibration.tex",
+    "main_results.tex"
+  ],
+  "figures": [
+    "headline_cumulative_gap",
+    "gap_vs_budget",
+    "lift_vs_budget",
+    "per_timestep_f1",
+    "random_split_optimism",
+    "calibration_gcn",
+    "feature_shift",
+    "representation_pca",
+    "representation_tsne"
+  ]
+}

@@ -1,0 +1,177 @@
+{
+  "git_commit": null,
+  "protocol": {
+    "train_steps": [
+      1,
+      34
+    ],
+    "val_steps": [
+      35,
+      42
+    ],
+    "test_steps": [
+      43,
+      49
+    ],
+    "pooled_steps": [
+      35,
+      49
+    ],
+    "budget_grid_pct": [
+      0.5,
+      1.0,
+      2.0,
+      5.0,
+      10.0
+    ],
+    "primary_budget_pct": 5.0,
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "device": "cpu",
+    "class_weights": [
+      0.3,
+      0.7
+    ],
+    "pseudo_conf_lo": 0.7,
+    "pseudo_conf_hi": 0.99,
+    "pseudo_per_class_cap": 2000,
+    "anchor_replay_size": 2000
+  },
+  "primary_comparison": {
+    "metric": "normalized_capture_gap",
+    "budget_pct": 5.0,
+    "window": [
+      43,
+      49
+    ],
+    "arms": [
+      "control",
+      "naive",
+      "badast"
+    ],
+    "focus": [
+      "badast_vs_control",
+      "badast_vs_naive"
+    ],
+    "pairing": "per_seed_paired_difference",
+    "description": "Budget-aware distribution-aligned self-training (badast) vs no-adaptation control vs naive-confidence self-training, one teacher, primary budget, test window 43-49, compared as paired per-seed differences in normalized capture gap. Lower gap is better."
+  },
+  "artifacts": {
+    "aggregates": "results/aggregates.json",
+    "facts": "results/facts.json",
+    "summary_csv": "results/summary.csv",
+    "metrics": "results/metrics_final.json",
+    "predictions": [
+      "predictions/elliptic_seed0.npz",
+      "predictions/elliptic_seed1.npz",
+      "predictions/elliptic_seed2.npz"
+    ],
+    "tables": {
+      "ablation": {
+        "tex": "results/tables/ablation.tex",
+        "csv": "results/tables/ablation.csv"
+      },
+      "calibration": {
+        "tex": "results/tables/calibration.tex",
+        "csv": "results/tables/calibration.csv"
+      },
+      "main_results": {
+        "tex": "results/tables/main_results.tex",
+        "csv": "results/tables/main_results.csv"
+      }
+    },
+    "figures": {
+      "headline_cumulative_gap": {
+        "pdf": "results/figures/headline_cumulative_gap.pdf",
+        "png": "results/figures/headline_cumulative_gap.png",
+        "caption": "results/figures/headline_cumulative_gap.txt"
+      },
+      "gap_vs_budget": {
+        "pdf": "results/figures/gap_vs_budget.pdf",
+        "png": "results/figures/gap_vs_budget.png",
+        "caption": "results/figures/gap_vs_budget.txt"
+      },
+      "lift_vs_budget": {
+        "pdf": "results/figures/lift_vs_budget.pdf",
+        "png": "results/figures/lift_vs_budget.png",
+        "caption": "results/figures/lift_vs_budget.txt"
+      },
+      "per_timestep_f1": {
+        "pdf": "results/figures/per_timestep_f1.pdf",
+        "png": "results/figures/per_timestep_f1.png",
+        "caption": "results/figures/per_timestep_f1.txt"
+      },
+      "random_split_optimism": {
+        "pdf": "results/figures/random_split_optimism.pdf",
+        "png": "results/figures/random_split_optimism.png",
+        "caption": "results/figures/random_split_optimism.txt"
+      },
+      "calibration_gcn": {
+        "pdf": "results/figures/calibration_gcn.pdf",
+        "png": "results/figures/calibration_gcn.png",
+        "caption": "results/figures/calibration_gcn.txt"
+      },
+      "feature_shift": {
+        "pdf": "results/figures/feature_shift.pdf",
+        "png": "results/figures/feature_shift.png",
+        "caption": "results/figures/feature_shift.txt"
+      },
+      "representation_pca": {
+        "pdf": "results/figures/representation_pca.pdf",
+        "png": "results/figures/representation_pca.png",
+        "caption": "results/figures/representation_pca.txt"
+      },
+      "representation_tsne": {
+        "pdf": "results/figures/representation_tsne.pdf",
+        "png": "results/figures/representation_tsne.png",
+        "caption": "results/figures/representation_tsne.txt"
+      }
+    }
+  },
+  "headline_claims": {
+    "rf_recall_val": {
+      "value": 0.8533916849015317,
+      "source": "predictions/*.npz"
+    },
+    "rf_recall_test": {
+      "value": 0.01775147928994083,
+      "source": "predictions/*.npz"
+    },
+    "rf_recall_step42": {
+      "value": 0.793584379358438,
+      "source": "predictions/*.npz"
+    },
+    "rf_recall_step43": {
+      "value": 0.0,
+      "source": "predictions/*.npz"
+    },
+    "evolvegcn_exactrepro_f1": {
+      "value": 0.5263157894736842,
+      "source": "metrics_final.json"
+    },
+    "badast_vs_control_gap_reduction": {
+      "value": -0.018666666666666647,
+      "source": "aggregates.json:primary_comparison"
+    },
+    "badast_vs_naive_gap_reduction": {
+      "value": -0.010666666666666677,
+      "source": "aggregates.json:primary_comparison"
+    },
+    "gcn_lift_at_primary_budget": {
+      "value": 10.119977883734856,
+      "source": "aggregates.json"
+    },
+    "best_adaptation_arm": {
+      "value": "entropy_min",
+      "source": "aggregates.json"
+    },
+    "test_illicit_support": {
+      "value": 169,
+      "source": "metrics_final.json:counts"
+    }
+  },
+  "notes": "Every artifact regenerates from results/metrics_final.json + predictions/*.npz via src/make_report_assets.py; no retraining required."
+}

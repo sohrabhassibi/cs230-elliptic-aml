@@ -1,0 +1,12 @@
+Arm,Norm.\ gap $\downarrow$,Recall@5\%,$\Delta$ vs control
+Control (no adaptation),0.840 $\pm$ 0.039,0.118 $\pm$ 0.029,+0.000
+Naive self-training,0.848 $\pm$ 0.013,0.112 $\pm$ 0.010,-0.008
+BA-DAST (full),0.859 $\pm$ 0.023,0.105 $\pm$ 0.017,-0.019
+"Matching, no band-pass",0.805 $\pm$ 0.021,0.144 $\pm$ 0.016,+0.035
+"Band-pass, no matching",0.853 $\pm$ 0.016,0.108 $\pm$ 0.012,-0.013
+Top-confidence (count-matched),0.811 $\pm$ 0.026,0.140 $\pm$ 0.020,+0.029
+Random (count-matched),0.851 $\pm$ 0.008,0.110 $\pm$ 0.006,-0.011
+"BA-DAST, class-balanced",0.856 $\pm$ 0.017,0.107 $\pm$ 0.013,-0.016
+Entropy minimization,0.797 $\pm$ 0.026,0.150 $\pm$ 0.020,+0.043
+"BA-DAST, first layer frozen",0.829 $\pm$ 0.039,0.126 $\pm$ 0.029,+0.011
+"BA-DAST, reset each step",0.843 $\pm$ 0.044,0.116 $\pm$ 0.033,-0.003

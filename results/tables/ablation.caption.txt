@@ -1,0 +1,1 @@
+Adaptation arms on the test window at the primary budget, mean $\pm$ std over 3 seeds. $\Delta$ vs control is the reduction in normalized capture gap (positive is better).

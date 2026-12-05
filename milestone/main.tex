@@ -1,0 +1,186 @@
+\documentclass{article}
+
+% CS230 project milestone template, built on the official NeurIPS 2026 style file.
+\PassOptionsToPackage{numbers,compress}{natbib}
+\usepackage[final]{neurips_2026}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsfonts}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{float}
+
+\newcommand{\pagelimit}{3}
+
+\title{Catching Illicit Flows Through a Regime Shift: Robust Temporal
+Graph Neural Networks for Anti-Money Laundering}
+
+\author{%
+  Sohrab Hassibi \\
+  \texttt{sohrabh@stanford.edu} \\
+}
+
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+Rule-based anti-money-laundering systems flag a large share of licit activity
+and still miss illicit flows. This project asks whether a temporal graph
+neural network can mark illicit Bitcoin transactions, and whether it can keep
+doing so after the dark-market shutdown partway through the Elliptic timeline (one of the 
+anonymous black markets that takes payment in Bitcoin was shut down, and thus the transaction
+network changed). Overall, this milestone reports the initial data pipeline and starter static
+models. Temporal updates and the post-shift adaptations are the clearest and strongest
+paths for remaining work.
+
+The input to our algorithm is a time-ordered graph of Bitcoin transactions,
+where each node is a transaction and each edge is a payment between
+transactions. We then use a graph convolutional network, together with two
+feature-only baselines, to output a predicted label, licit or illicit, for
+every node. The primary metric is illicit-class precision, recall, and F1.
+Only about 2\% of nodes are illicit, so a dummy classifier that calls every
+transaction licit is right about 98\% of the time and still catches none of
+the illicit ones.
+
+\section{Dataset}
+We use the public Elliptic dataset, released for research
+use~\cite{weber2019antimoney}. The primary three relevant files are the feature matrix,
+the class list, and the edge list: 203{,}769 transaction nodes, 234{,}355
+directed edges, and 49 time steps. A single transaction appears in one time step, while
+an edge joins two transactions from that same step.
+
+Labels cover 4{,}545 illicit nodes (2.2\%), 42{,}019 licit nodes (20.6\%), and
+157{,}205 unlabeled nodes (77.1\%). The release stores a time-step index, 93
+local features, and 72 aggregated features. We drop the time-step index and
+keep the other 165, because that index is the split itself — dangerously, a model could
+use it to recognize the period instead of the transaction. Weber et al.\
+included that index in their 166-feature setting, so Table~\ref{tab:results}
+is a close comparison rather than an exact rerun of their approach.
+
+The data split remains unchanged from the proposal. Steps 1--34 train the models and the scaler:
+136{,}265 nodes, 29{,}894 of them labeled, including 3{,}462 illicit. Steps
+35--42 are validation and still precede the market shutdown mentioned earlier: 37{,}820 nodes, 9{,}983
+labeled, 914 illicit. Steps 43--49 are the test set and are the regime shift
+itself: 29{,}684 nodes, 6{,}687 labeled, and only 169 illicit. We also score
+steps 35--49 as one pool, because that is the test window in Weber et al. A
+strong score on that pool can be carried by the steps before the shutdown.
+
+For data preprocessing, each time step is its own undirected graph, with
+self-loops and symmetric degree normalization. A standard scaler is fit on all
+training-period nodes, including unlabeled ones, and is applied to logistic
+regression and the GCN. The random forest uses the raw 165 features. Unlabeled
+nodes stay in the GCN graph so they can pass messages (the features of the
+transactions it paid or was paid by). Importantly, at this stage they are left out of
+the loss and out of all metrics. Later snapshots do not enter the scaler or
+the training loss, and we do not use a pretrained encoder.
+
+\section{Approach}
+All three models train on steps 1--34 only. Code uses
+PyTorch~\cite{paszke2019pytorch} and scikit-learn~\cite{pedregosa2011scikit}.
+
+Logistic regression is an \(\ell_2\)-regularized linear classifier on the
+standardized features. The solver is LBFGS. The library default of 100
+iterations does not converge here; our reported fit ran for 196 iterations.
+
+The named baseline is the random forest from Weber et al.: 50 trees, with 50
+features considered at each split, on the raw features. On their steps 35--49
+pool that forest reaches illicit F1 0.788.
+
+The graph model is a two-layer graph convolutional
+network~\cite{kipf2017semi}. Let \(\hat{A}\) be the symmetrically normalized
+adjacency, including self-loops, and let \(X\) be the 165 node features. With
+hidden width 100,
+\begin{equation}
+H = \mathrm{ReLU}(\hat{A} X W^{(0)} + b^{(0)}), \qquad
+Z = \hat{A} H W^{(1)} + b^{(1)}.
+\end{equation}
+The training loss is cross-entropy on labeled training nodes. Class weights
+are 0.3 on licit and 0.7 on illicit, the ratio used by Weber et al. Unlabeled
+neighbors still contribute to \(\hat{A}X\). We train with
+Adam~\cite{kingma2015adam} at learning rate \(10^{-3}\), one update per
+training snapshot, in time order. The saved weights are the epoch with the
+best validation illicit F1. Training halted after epoch 116, at a patience of
+40 epochs without improvement, and the restored checkpoint is epoch 76. At
+validation and test time those weights are applied to each later snapshot and
+are not updated.
+
+\paragraph{Remaining work.}
+Before the final report, we would like to accomplish, in 
+the following order: (1)~a GCN whose weights are updated by a
+recurrent unit across snapshots, following
+EvolveGCN~\cite{pareja2020evolvegcn}; (2)~a self-training step on unlabeled
+post-shift nodes, ablated against the same architecture without that step;
+(3)~illicit recall at a fixed analyst review budget (precision at \(k\));
+(4)~a few flagged subgraphs, including failures. A realistic successful result would be if the
+post-shift drop shrinks relative to EvolveGCN while precision at \(k\) holds
+or improves. If we do encounter a negative result,
+perhaps it can still stand if we can explain where the
+adaptation fails.
+
+\section{Partial Results}
+Table~\ref{tab:results} reports illicit precision, recall, and F1 on labeled
+nodes, with each model's default decision rule. Validation is steps 35--42.
+Test is steps 43--49. Figure~\ref{fig:f1} shows the same F1 at every step in
+between.
+
+On validation the random forest leads (F1 0.903), then the GCN (0.680), then
+logistic regression (0.571). The released features already carry most of the
+pre-shift signal, which is the same ordering Weber et al.\ found. After the
+shutdown the three scores fall to 0.029, 0.020, and 0.048. The forest, which
+looks precise before the shift (precision 0.959), recovers 3 of 169 illicit
+test nodes. Pooled over steps 35--49 the forest still scores F1 0.809, next to
+the published 0.788; the GCN scores 0.579 next to 0.628; logistic regression
+scores 0.437 next to 0.481. Those pooled scores stay close to the published
+table because steps 35--49 average the pre-shutdown window, where F1 is high,
+with the collapse after step 42. The small gap that remains is consistent with
+dropping the time-step feature, refitting the scaler on steps 1--34 only, and
+choosing the GCN checkpoint on steps 35--42 rather than training for a fixed
+1000 epochs.
+
+It is important to note that a model chosen for pre-shift illicit F1 does not keep 
+its recall after step 42. Figure~\ref{fig:f1} supports the reasoning behind why the 
+remaining work is a recurrent update and self-training on unlabeled post-shift nodes.
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{lcccccc}
+    \toprule
+    & \multicolumn{3}{c}{Validation (35--42)} & \multicolumn{3}{c}{Test (43--49)} \\
+    \cmidrule(lr){2-4} \cmidrule(lr){5-7}
+    Method & P & R & F1 & P & R & F1 \\
+    \midrule
+    Logistic regression & 0.441 & 0.807 & 0.571 & 0.029 & 0.124 & 0.048 \\
+    Random forest       & 0.959 & 0.852 & 0.903 & 0.079 & 0.018 & 0.029 \\
+    GCN                 & 0.774 & 0.606 & 0.680 & 0.024 & 0.018 & 0.020 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Illicit-class precision (P), recall (R), and F1 on labeled nodes.
+  Validation is before the shutdown, while test is the shutdown regime.}
+  \label{tab:results}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{../results/illicit_f1_by_timestep.pdf}
+  \caption{Illicit F1 on labeled nodes at each time step. The dashed line
+  marks the dark-market shutdown between steps 42 and 43.}
+  \label{fig:f1}
+\end{figure}
+
+\section*{References}
+\renewcommand{\bibsection}{}
+\medskip
+{\small
+\bibliographystyle{plainnat}
+\bibliography{references}
+}
+
+\end{document}

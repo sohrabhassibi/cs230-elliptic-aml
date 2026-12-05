@@ -1,0 +1,16 @@
+elliptic_bitcoin_dataset/
+elliptic_pp/
+data/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.pt
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz

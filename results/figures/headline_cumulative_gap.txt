@@ -1,0 +1,1 @@
+Cumulative clairvoyant-oracle capture gap over the test window at the primary budget (5%), mean +/- std over 3 seeds. Lower is better.

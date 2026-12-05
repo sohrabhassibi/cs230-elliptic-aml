@@ -1,0 +1,1 @@
+Normalized capture gap vs analyst budget on the test window, mean +/- std over 3 seeds.

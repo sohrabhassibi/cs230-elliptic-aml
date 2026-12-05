@@ -1,0 +1,1 @@
+Test-window (43-49) capture metrics at the primary budget (5% of the population), mean $\pm$ std over 3 seeds. Lower normalized capture gap is better.
